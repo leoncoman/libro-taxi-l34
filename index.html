@@ -242,6 +242,7 @@ let mh=document.getElementById('generalMaintHistory');if(mh&&!(db.maintenanceExc
 </script>
 
 <script id="balance-and-maintenance-enhancements">
+// Formateador local para evitar ReferenceError si el formateador del conector queda encapsulado.\nfunction money(n){return Number(n||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});}
 const balanceStoreKey='taxiL34BalanceExpensesV1';
 function eur(v){return Number(v||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});}
 function getBalanceExpenses(){try{return JSON.parse(localStorage.getItem(balanceStoreKey)||'[]')}catch(e){return []}}
@@ -252,7 +253,7 @@ function deleteBalanceExpense(id){if(!confirm('¿Eliminar este gasto?'))return;s
 function renderBalanceExpenses(){const a=getBalanceExpenses(),pending=a.filter(x=>!x.paid),pendingTotal=pending.reduce((t,x)=>t+Number(x.amount||0),0),allTotal=a.reduce((t,x)=>t+Number(x.amount||0),0);const list=document.getElementById('balanceExpenseList');if(!list)return;document.getElementById('balancePendingTotal').textContent=eur(pendingTotal);document.getElementById('balanceAllTotal').textContent=eur(allTotal);document.getElementById('balancePendingCount').textContent=pending.length+' pendientes';list.innerHTML=a.length?'':'<p class="small">Todavía no hay gastos registrados.</p>';a.slice().reverse().forEach(x=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');left.innerHTML='<strong></strong><div class="small"></div>';left.querySelector('strong').textContent=x.name;left.querySelector('.small').textContent=x.paid?'Pagado':'Pendiente';const right=document.createElement('div');right.className='expense-actions';const amount=document.createElement('strong');amount.textContent=eur(x.amount);const paid=document.createElement('button');paid.className='btn secondary';paid.textContent=x.paid?'Marcar pendiente':'Marcar pagado';paid.onclick=()=>toggleBalanceExpense(x.id);const del=document.createElement('button');del.className='btn secondary';del.textContent='Eliminar';del.onclick=()=>deleteBalanceExpense(x.id);right.append(amount,paid,del);row.append(left,right);list.append(row)});}
 function setBalanceMonthlyNet(value){const n=Number(value)||0;document.getElementById('balanceNetMonth').textContent=eur(n);document.getElementById('balanceNetHalf').textContent=eur(n/2)}
 // Balance toma siempre el resultado del mismo motor mensual que utiliza Cuentas.
-function refreshBalanceFromAccounting(month){const d=month||document.getElementById('accountMonth')?.value||new Date().toISOString().slice(0,7);const v=window.taxiMonthlySummary?.(d);if(!v)return;setBalanceMonthlyNet(v.net);const fuel=document.getElementById('balanceFuelMonth'),km=document.getElementById('balanceKmMonth');if(fuel)fuel.textContent=money(v.fuel);if(km)km.textContent=v.km.toLocaleString('es-ES')+' km';const label=document.getElementById('balanceSelectedMonth');if(label){const [y,m]=d.split('-').map(Number);label.textContent=new Date(y,m-1,1).toLocaleDateString('es-ES',{month:'long',year:'numeric'});}}
+function refreshBalanceFromAccounting(month){const d=month||document.getElementById('accountMonth')?.value||new Date().toISOString().slice(0,7);const v=window.taxiMonthlySummary?.(d);if(!v)return;setBalanceMonthlyNet(v.net);const fuel=document.getElementById('balanceFuelMonth'),km=document.getElementById('balanceKmMonth');if(fuel)fuel.textContent=eur(v.fuel);if(km)km.textContent=v.km.toLocaleString('es-ES')+' km';const label=document.getElementById('balanceSelectedMonth');if(label){const [y,m]=d.split('-').map(Number);label.textContent=new Date(y,m-1,1).toLocaleDateString('es-ES',{month:'long',year:'numeric'});}}
 function initBalanceMonthlyNet(){refreshBalanceFromAccounting();}
 
 const generalMaintenanceKey='taxiL34GeneralMaintenanceV1';
@@ -278,12 +279,13 @@ const monthEl=document.getElementById('histMonth'),cal=document.getElementById('
  function saveQueue(q){localStorage.setItem(QUEUE_KEY,JSON.stringify(q))}
  function encode(obj){const bytes=new TextEncoder().encode(JSON.stringify(obj));let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
  function send(action,payload){return new Promise((resolve,reject)=>{
-   const cb='taxiL34CloudReply';const old=window[cb];const timer=setTimeout(()=>{cleanup();reject(new Error('Tiempo de espera agotado'))},20000);
-   function cleanup(){clearTimeout(timer);delete window[cb];}
-   window[cb]=(res)=>{cleanup();if(res&&res.ok)resolve(res);else reject(new Error(res?.error||'No se pudo guardar en Google Sheets'))};
-   const sc=document.createElement('script');sc.onerror=()=>{cleanup();reject(new Error('No se pudo conectar con Google'))};
+   const cb='taxiL34CloudReply_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);let sc;
+   const timer=setTimeout(()=>cleanup(new Error('Tiempo de espera agotado (20 s). Comprueba la implementación de Apps Script).')),20000);
+   function cleanup(err){clearTimeout(timer);if(window[cb])delete window[cb];if(sc&&sc.parentNode)sc.parentNode.removeChild(sc);if(err)reject(err);}
+   window[cb]=(res)=>{if(res&&res.ok){clearTimeout(timer);if(window[cb])delete window[cb];if(sc&&sc.parentNode)sc.parentNode.removeChild(sc);resolve(res)}else cleanup(new Error(res?.error||'Google respondió, pero la prueba no fue correcta'))};
+   sc=document.createElement('script');sc.onerror=()=>cleanup(new Error('No se pudo cargar la respuesta de Google. Revisa la URL y permisos de la implementación.'));
    sc.src=WEBAPP_URL+'?action='+encodeURIComponent(action)+'&token='+encodeURIComponent(TOKEN)+'&data='+encodeURIComponent(encode(payload))+'&callback='+cb+'&_='+Date.now();
-   document.head.appendChild(sc);setTimeout(()=>sc.remove(),22000);
+   document.head.appendChild(sc);
  });}
  async function enqueue(action,payload){const q=queue();q.push({action,payload});saveQueue(q);try{await flush()}catch(e){if(navigator.onLine)console.warn('L34 sync pendiente:',e.message)}}
  async function flush(){let q=queue();while(q.length){const item=q[0];await send(item.action,item.payload);q.shift();saveQueue(q)} }
@@ -292,12 +294,13 @@ const monthEl=document.getElementById('histMonth'),cal=document.getElementById('
  window.taxiL34ConnectionTest=()=>send('ping',{});
  // Descarga segura: incorpora datos remotos solo cuando esa fecha/mes no existe localmente.
  function requestMonth(month){return new Promise((resolve,reject)=>{
-   const cb='taxiL34MonthReply';const timer=setTimeout(()=>{cleanup();reject(new Error('Tiempo de espera agotado al descargar datos'))},20000);
-   function cleanup(){clearTimeout(timer);delete window[cb];}
-   window[cb]=(res)=>{cleanup();if(res&&res.ok)resolve(res);else reject(new Error(res?.error||'No se pudieron descargar los datos'))};
-   const sc=document.createElement('script');sc.onerror=()=>{cleanup();reject(new Error('No se pudo conectar con Google Sheets'))};
+   const cb='taxiL34MonthReply_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);let sc;
+   const timer=setTimeout(()=>cleanup(new Error('Tiempo de espera al descargar datos (20 s).')),20000);
+   function cleanup(err){clearTimeout(timer);if(window[cb])delete window[cb];if(sc&&sc.parentNode)sc.parentNode.removeChild(sc);if(err)reject(err);}
+   window[cb]=(res)=>{if(res&&res.ok){clearTimeout(timer);if(window[cb])delete window[cb];if(sc&&sc.parentNode)sc.parentNode.removeChild(sc);resolve(res)}else cleanup(new Error(res?.error||'Google no pudo devolver los datos del mes'))};
+   sc=document.createElement('script');sc.onerror=()=>cleanup(new Error('No se pudo cargar la respuesta de Google Sheets'));
    sc.src=WEBAPP_URL+'?action=getMonth&token='+encodeURIComponent(TOKEN)+'&data='+encodeURIComponent(encode({month:month}))+'&callback='+cb+'&_='+Date.now();
-   document.head.appendChild(sc);setTimeout(()=>sc.remove(),22000);
+   document.head.appendChild(sc);
  });}
  function normalizeDays(value){
    if(Array.isArray(value))return value.map(x=>[x.date||x.payload?.date,x.payload||x.data||x]).filter(x=>x[0]);
@@ -348,7 +351,7 @@ function currentConfigMonth(){const d=window.__l34ConfigDate||new Date(2026,10,1
 function loadConfigPanel(){const m=currentConfigMonth(),c=window.taxiL34ReadConfig?window.taxiL34ReadConfig(m):{fixed:655,consumption:12};document.getElementById('cfgFixed').value=c.fixed;document.getElementById('cfgFuel').value=c.consumption;document.getElementById('cfgSaveStatus').textContent='Parámetros de '+m;}
 function saveConfigPanel(){const m=currentConfigMonth(),cfg={fixed:Number(document.getElementById('cfgFixed').value||0),consumption:Number(document.getElementById('cfgFuel').value||0)};if(cfg.fixed<0||cfg.consumption<0){toast('Revisa los valores');return;}if(!window.taxiL34WriteConfig){toast('Almacenamiento no disponible');return;}window.taxiL34WriteConfig(m,cfg);document.getElementById('cfgSaveStatus').textContent='Guardado localmente para '+m+'; sincronización enviada';toast('Configuración mensual guardada');}
 function copyPreviousConfig(){const d=window.__l34ConfigDate||new Date(2026,10,1),p=new Date(d.getFullYear(),d.getMonth()-1,1),m=p.getFullYear()+'-'+String(p.getMonth()+1).padStart(2,'0'),c=window.taxiL34ReadConfig?window.taxiL34ReadConfig(m):{fixed:655,consumption:12};document.getElementById('cfgFixed').value=c.fixed;document.getElementById('cfgFuel').value=c.consumption;toast('Mes anterior copiado; pulsa Guardar para aplicar');}
-async function testL34Connection(){const el=document.getElementById('cloudStatus');try{const r=await window.taxiL34ConnectionTest();el.textContent='Conectado · '+r.spreadsheet;el.className='pill';}catch(e){el.textContent='Pendiente · '+e.message;el.className='pill warnpill';}}
+async function testL34Connection(){const el=document.getElementById('cloudStatus'),status=document.getElementById('mobileSyncStatus');if(el)el.textContent='Comprobando conexión…';if(status)status.textContent='Comprobando respuesta de Google Sheets…';try{if(typeof window.taxiL34TestConnection!=='function')throw new Error('Función de conexión no cargada');const r=await window.taxiL34TestConnection();if(el){el.textContent='Conectado · '+(r.spreadsheet||'Google Sheets');el.className='pill';}if(status)status.textContent='Prueba correcta: Google Sheets ha respondido.';if(typeof toast==='function')toast('Conexión comprobada correctamente');}catch(e){if(el){el.textContent='Pendiente · '+(e.message||'Error');el.className='pill warnpill';}if(status)status.textContent='Error de conexión: '+(e.message||e);if(typeof toast==='function')toast('Conexión: '+(e.message||'error desconocido'));console.error('L34 connection test:',e);}}
 async function syncCurrentMonth(){const m=currentConfigMonth(),el=document.getElementById('cloudStatus'),status=document.getElementById('mobileSyncStatus');el.textContent='Sincronizando…';if(status)status.textContent='Descargando y combinando registros de '+m+'…';try{const r=await window.taxiL34PullMonth(m);if(!r.ok)throw new Error(r.error||'No se pudo descargar');await testL34Connection();if(status)status.textContent='Sincronización completada para '+m+'. Abre este mismo mes en el otro móvil.';toast('Sincronización del mes completada');}catch(e){el.textContent='Pendiente · '+e.message;el.className='pill warnpill';if(status)status.textContent='No se pudo sincronizar: '+e.message;toast('Sincronización pendiente: '+e.message);}}
 window.addEventListener('DOMContentLoaded',()=>{window.__l34ConfigDate=new Date(2026,10,1);const original=window.configMonth;window.configMonth=function(delta){window.__l34ConfigDate.setMonth(window.__l34ConfigDate.getMonth()+delta);original(delta);};loadConfigPanel();testL34Connection();});
 </script></body></html>
