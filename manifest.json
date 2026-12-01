@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "Libro Cuenta y Mantenimiento L34",
+  "short_name": "Libro L34",
+  "description": "Libro de cuentas, jornada, recaudación y mantenimiento L34",
+  "lang": "es-ES",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#06101e",
+  "theme_color": "#06101e",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
